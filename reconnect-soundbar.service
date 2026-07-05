@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconnect Yamaha SR-C20A
+After=bluetooth.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/reconnect-soundbar.fish
+RemainAfterExit=no
+
+[Install]
+WantedBy=default.target
