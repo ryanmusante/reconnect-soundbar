@@ -1,7 +1,5 @@
 # reconnect-soundbar
 
-![shell](https://img.shields.io/badge/shell-fish%203.6%2B-blue)
-![init](https://img.shields.io/badge/init-systemd%20%E2%89%A5250-green)
 ![version](https://img.shields.io/badge/version-1.1.0-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as a
