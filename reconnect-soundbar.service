@@ -1,11 +1,14 @@
+# reconnect-soundbar.service v1.2.0 (2026-08-09)
 [Unit]
 Description=Reconnect Yamaha SR-C20A
-After=bluetooth.target
 
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/reconnect-soundbar.fish
 RemainAfterExit=no
+# ceiling over POWER_TRIES*POWER_DELAY + TRIES*DELAY plus blocking connect calls
+TimeoutStartSec=180
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=default.target

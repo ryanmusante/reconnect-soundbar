@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.2.0 - 2026-08-09
+
+- Unit: drop `After=bluetooth.target`. systemd ships a `bluetooth.target` in the
+  user namespace, but nothing in that namespace pulls it in — per
+  systemd.special(7) a passive target is pulled in by its provider, and BlueZ is
+  a system service that pulls in the separate system target. Ordering binds only
+  within one job transaction, so the dependency never fired. The 1.1.0 note that
+  it was "retained for ordering only" was wrong.
+- Unit: add `TimeoutStartSec=180`. The default `DefaultTimeoutStartSec=90s`
+  could be exceeded once the tunables were raised, in which case systemd would
+  SIGTERM the run and report `Result=timeout`, masking the script's exit code.
+- Unit: add `NoNewPrivileges=yes` and a version marker comment, making the unit
+  the fourth version-sync site.
+- Script: the power-on poll is now a hard gate. On exhaustion it writes to
+  stderr and exits `4` instead of falling through and issuing connect attempts
+  against an unpowered controller.
+- Script: add `--help` and `--version`, reject stray arguments (exit `2`), and
+  preflight `bluetoothctl` on `PATH` (exit `3`). A missing BlueZ previously
+  produced 22 `Unknown command` errors before exiting `1`.
+- Script: every failure path now writes a distinct diagnostic to stderr.
+  Previously "controller never powered" and "device unreachable" produced
+  byte-identical output.
+- Script: discard `bluetoothctl` stdout chatter; stdout is now silent.
+- Script: `set -l` instead of `set -g` for the tunables, so sourcing the file no
+  longer leaks them into the caller's shell.
+- Script: `--` separator on all `string match` calls; drop the wasted trailing
+  `POWER_DELAY` after the final power-on poll.
+- No change to the `TRIES`/`DELAY` connect loop, to the already-connected and
+  connected-within-`TRIES` paths, or to exit codes `0` and `1`.
+- README: correct three claims — the power-on guard waits *up to*
+  `POWER_TRIES x POWER_DELAY` rather than until `Powered: yes`; the unit runs at
+  user-manager start, not graphical-session start; the systemd version floor was
+  unsubstantiated and is removed. Add exit-code table, uninstall section, and
+  the `systemctl --user show` verification that a `RemainAfterExit=no` oneshot
+  actually needs.
+
 ## 1.1.0 - 2026-07-04
 
 - Add controller power-on guard: script now issues `bluetoothctl power on` and
