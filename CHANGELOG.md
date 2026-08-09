@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.3.0 - 2026-08-09
+
+- Script: bound every `bluetoothctl` invocation with `timeout $BT_TIMEOUT`.
+  `bluetoothctl` blocks indefinitely when `bluetoothd` is unreachable instead of
+  failing, so the unpatched script hung at its first call, never reached the
+  power-on guard, and rode to `TimeoutStartSec` before systemd killed it —
+  reporting `Result=timeout` rather than any documented exit code. Measured
+  against BlueZ 5.72 with a live system bus and no `bluetoothd`: 1.2.0 was still
+  blocked when killed at 40s; 1.3.0 exits `4` in 64s, matching its published
+  worst-case budget. `bluetoothctl --timeout` does not cover the
+  wait-for-bluetoothd phase and is not used.
+- Script: add tunable `BT_TIMEOUT` (default 5) and require `timeout(1)`, which
+  the dependency preflight now checks alongside `bluetoothctl`.
+- Script: validate all tunables before use. Counts and `BT_TIMEOUT` must be
+  positive integers, delays may be decimals, and `MAC` must be six colon-
+  separated hex pairs. An invalid value exits `2` naming the tunable, instead of
+  leaking a raw `seq` error and then misreporting the cause as an unpowered
+  controller. This also rejects `TRIES=0` and `POWER_TRIES=0`, which 1.2.0
+  accepted with nonsensical messages.
+- Script: on the exit-`1` path, echo the last `connect` attempt's output to
+  stderr. 1.2.0 discarded it, losing the actual failure reason — page timeout,
+  not available, authentication failure — on the most common failure.
+- Script: discard `bluetoothctl` stderr on the probe calls. 1.2.0 leaked 11
+  lines per run, and roughly 33 with real BlueZ D-Bus assertions.
+- Script: `argparse -n reconnect-soundbar.fish`, so a bad flag is reported with
+  the script's name rather than `argparse:`.
+- Unit: `TimeoutStartSec=` raised from 180 to 240, covering the new 134s
+  worst case.
+- No change to the connect-loop call pattern. Already-connected still issues
+  zero `connect` calls, success within `TRIES` still stops at the first
+  `Connected: yes`, and exit codes `0`, `1`, `3`, and `4` keep their meanings.
+  Exit `2` now also covers an invalid tunable.
+- README: exit-code and tunable tables converted from box drawing to GFM pipes
+  so they render on GitHub; requirements now list the systemd directives used
+  instead of claiming none are version-pinned; document `BT_TIMEOUT`, the
+  revised worst-case formula, and the single-default-controller assumption.
+
+
 ## 1.2.0 - 2026-08-09
 
 - Unit: drop `After=bluetooth.target`. systemd ships a `bluetooth.target` in the

@@ -1,6 +1,6 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.2.0-informational)
+![version](https://img.shields.io/badge/version-1.3.0-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as a
 systemd **user** unit. The soundbar does not reliably re-initiate its A2DP link
@@ -8,10 +8,13 @@ after power-on, so the host drives the reconnect.
 
 ## Requirements
 
-- fish 3.6 or newer (project compatibility floor; nothing in the script requires
-  a release newer than fish 2.7, which introduced `argparse`)
-- systemd with a user instance — no directive used is version-pinned
+- fish 3.6 or newer (project compatibility floor; the newest feature used is
+  `argparse`, added in fish 2.7)
+- systemd with a user instance. Directives used: `Type=oneshot`, `ExecStart=`
+  with `%h`, `RemainAfterExit=`, `TimeoutStartSec=`, `NoNewPrivileges=`,
+  `WantedBy=`
 - BlueZ with `bluetoothctl`
+- `timeout(1)` from coreutils
 - Device already paired, bonded, and trusted (`Paired: yes`, `Bonded: yes`, `Trusted: yes`)
 
 ## Behavior
@@ -20,30 +23,37 @@ The unit is `WantedBy=default.target`, so it runs when the **user manager**
 starts — at login, or at boot if lingering is enabled. It is not tied to
 graphical-session start.
 
-1. Rejects unknown flags or stray arguments, and checks that `bluetoothctl` is
-   on `PATH`.
+1. Rejects unknown flags and stray arguments, checks that `bluetoothctl` and
+   `timeout` are on `PATH`, and validates every tunable.
 2. Issues `bluetoothctl power on`, then polls `bluetoothctl show` for
    `Powered: yes` up to `POWER_TRIES` times, `POWER_DELAY` seconds apart. If the
    controller never reports powered, it stops without attempting to connect.
 3. Loops up to `TRIES` times: check `Connected: yes` first, then `connect`, then
-   wait `DELAY`. A final check follows the last attempt.
+   wait `DELAY`. A final check follows the last attempt. On failure the output
+   of the last `connect` attempt is echoed to stderr.
 
-All `bluetoothctl` output is discarded; the script writes only diagnostics, and
-only to stderr.
+Every `bluetoothctl` invocation is wrapped in `timeout $BT_TIMEOUT`, because
+`bluetoothctl` blocks indefinitely when `bluetoothd` is unreachable rather than
+failing — and its own `--timeout` option does not cover that wait. Without the
+wrapper the unit hangs until `TimeoutStartSec` and reports `Result=timeout`
+instead of an exit code.
+
+`bluetoothctl` stdout is discarded except for the last `connect` attempt; its
+stderr is discarded on all probe calls. The script's own diagnostics go to
+stderr only, and stdout stays silent.
+
+`bluetoothctl show` targets the default controller. On a host with more than one
+adapter there is no way to select which.
 
 ## Exit codes
 
-```
-┌──────┬────────────────────────────────────────────────┐
-│ CODE │ MEANING                                        │
-├──────┼────────────────────────────────────────────────┤
-│    0 │ connected — already, or within TRIES attempts  │
-│    1 │ not connected after TRIES attempts             │
-│    2 │ usage error (unknown flag or stray argument)   │
-│    3 │ bluetoothctl not found on PATH                 │
-│    4 │ controller never reported 'Powered: yes'       │
-└──────┴────────────────────────────────────────────────┘
-```
+| Code | Meaning |
+|---|---|
+| 0 | connected — already, or within `TRIES` attempts |
+| 1 | not connected after `TRIES` attempts |
+| 2 | usage error, or an invalid tunable |
+| 3 | `bluetoothctl` or `timeout` not found on `PATH` |
+| 4 | controller never reported `Powered: yes` |
 
 ## Install
 
@@ -88,18 +98,30 @@ line above to read the real result.
 
 ## Tunables
 
-Edit the `set -l` lines near the top of `reconnect-soundbar.fish`:
+Edit the `set -l` lines near the top of `reconnect-soundbar.fish`. The counts and
+`BT_TIMEOUT` must be positive integers; the delays may be decimals. An invalid
+value exits `2` with a message naming the tunable.
 
-- `TRIES` (default 5) — connect attempt count.
-- `DELAY` (default 3) — seconds between connect attempts.
-- `POWER_TRIES` (default 10) — controller power-on poll count.
-- `POWER_DELAY` (default 1) — seconds between power-on polls.
+| Tunable | Default | Meaning |
+|---|---|---|
+| `MAC` | `00:19:01:C1:02:50` | target device address |
+| `TRIES` | 5 | connect attempt count |
+| `DELAY` | 3 | seconds between connect attempts |
+| `POWER_TRIES` | 10 | controller power-on poll count |
+| `POWER_DELAY` | 1 | seconds between power-on polls |
+| `BT_TIMEOUT` | 5 | seconds before a `bluetoothctl` call is killed |
 
-Worst-case sleep budget is `(POWER_TRIES - 1) * POWER_DELAY + TRIES * DELAY`,
-24 seconds at the defaults, plus however long the blocking `bluetoothctl
-connect` calls take. The unit sets `TimeoutStartSec=180`; raise it if you raise
-the tunables, or systemd will SIGTERM the run and report `Result=timeout`
-instead of the script's own exit code.
+Worst case, every `bluetoothctl` call hangs to `BT_TIMEOUT`:
+
+```
+BT_TIMEOUT * (POWER_TRIES + 2*TRIES + 2)
+  + (POWER_TRIES - 1) * POWER_DELAY
+  + TRIES * DELAY
+```
+
+134 seconds at the defaults, against `TimeoutStartSec=240` in the unit. Raise
+the unit's timeout if you raise the tunables, or systemd will SIGTERM the run
+and report `Result=timeout` instead of the script's own exit code.
 
 ## Notes
 
