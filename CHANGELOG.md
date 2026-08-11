@@ -1,31 +1,94 @@
 # Changelog
 
+## 1.4.2 - 2026-08-11
+
+- Script: fold the post-loop connect check into the loop as a `TRIES + 1`
+  iteration, leaving one check site instead of two identical ones.
+- Script: the loop now runs `seq 0 $TRIES` and breaks before the extra
+  iteration's connect, so call counts and timing are bit-for-bit unchanged.
+- Script: drop the single-use `VERSION` constant; `--version` prints the
+  literal. Both version sites in this file are unchanged in number.
+- Unit: drop `RemainAfterExit=no`. It restated the systemd default, confirmed
+  against systemd.service(5). Runtime behavior is identical.
+- README: stop repeating the `Result=timeout` consequence in Behavior; the
+  Tunables section already states it where it is actionable.
+- README: drop `RemainAfterExit=` from the directives list and reword the
+  `systemctl status` note to match the unit as shipped.
+- The `# Tunables` marker is kept deliberately. Removing it would leave the
+  README pointing at `set -l` lines that also include `SELF`.
+- Verified identical to 1.4.1 across all six behavior scenarios: same exit
+  code, same call counts, same stream sizes.
+
+
+## 1.4.1 - 2026-08-09
+
+- Script: preflight `sleep` alongside `bluetoothctl` and `timeout`, exiting
+  `3` and naming it when absent.
+- Script: a missing `sleep` was previously silent to the control flow but
+  destroyed all pacing, and leaked one stderr line per iteration.
+- Script: measured with `sleep` off `PATH` - 37 stderr lines and a 10-poll
+  burst in under a second, ending in a misleading exit `4`.
+- Script: a missing `seq` needs no equivalent check. fish supplies a fallback
+  function, and call counts are identical with and without the binary.
+- README: require `sleep(1)` alongside `timeout(1)` and name it in the
+  behavior summary.
+- README: generalize the exit-`3` row, which listed two of the three required
+  commands. The `--help` text was already generic and is unchanged.
+- README: drop the `fish` tag from the usage synopsis fence. The synopsis is
+  bracket-and-pipe notation that parses as a four-stage pipeline, not fish.
+- No change to the connect loop, the exit-code set, the tunables, or the
+  worst-case budget.
+
+
+## 1.4.0 - 2026-08-09
+
+- Script: reject stray arguments before `--help` and `--version` are handled.
+  `--help extra` now exits 2 instead of printing help and dropping the extra.
+- Script: on the exit-1 path, echo every line of the last `connect` attempt's
+  output. 1.3.0 echoed only the final line, losing multi-line BlueZ errors.
+- Script: hoist the bounded invocation into `BTC` and the program name into
+  `SELF`. Call pattern, exit codes and tunables are unchanged.
+- Script: document that the `bluetoothctl power on` status is ignored on
+  purpose; the power-on poll that follows is the authority on readiness.
+- Script: no line exceeds 80 columns; the previous maximum was 101.
+- README: correct the fish floor rationale. The newest feature used is
+  `command -q` (fish 3.1), not `argparse` (2.7). The 3.6 floor is unchanged.
+- README: add a Usage section documenting `-h`/`--help` and `-V`/`--version`,
+  which the script has carried since 1.2.0 without any README entry.
+- README: list `Description=` among the systemd directives used, and add the
+  `--` separator to the `string match` example.
+- README: make `loginctl disable-linger` conditional in Uninstall. Lingering
+  is a per-user setting other units may rely on.
+- CHANGELOG: normalize to ASCII punctuation, wrap at 78 columns, and use two
+  blank lines between every version block.
+
+
 ## 1.3.0 - 2026-08-09
 
 - Script: bound every `bluetoothctl` invocation with `timeout $BT_TIMEOUT`.
-  `bluetoothctl` blocks indefinitely when `bluetoothd` is unreachable instead of
-  failing, so the unpatched script hung at its first call, never reached the
-  power-on guard, and rode to `TimeoutStartSec` before systemd killed it —
+  `bluetoothctl` blocks indefinitely when `bluetoothd` is unreachable instead
+  of failing, so the unpatched script hung at its first call, never reached
+  the power-on guard, and rode to `TimeoutStartSec` before systemd killed it,
   reporting `Result=timeout` rather than any documented exit code. Measured
-  against BlueZ 5.72 with a live system bus and no `bluetoothd`: 1.2.0 was still
-  blocked when killed at 40s; 1.3.0 exits `4` in 64s, matching its published
-  worst-case budget. `bluetoothctl --timeout` does not cover the
+  against BlueZ 5.72 with a live system bus and no `bluetoothd`: 1.2.0 was
+  still blocked when killed at 40s; 1.3.0 exits `4` in 64s, matching its
+  published worst-case budget. `bluetoothctl --timeout` does not cover the
   wait-for-bluetoothd phase and is not used.
 - Script: add tunable `BT_TIMEOUT` (default 5) and require `timeout(1)`, which
   the dependency preflight now checks alongside `bluetoothctl`.
 - Script: validate all tunables before use. Counts and `BT_TIMEOUT` must be
   positive integers, delays may be decimals, and `MAC` must be six colon-
-  separated hex pairs. An invalid value exits `2` naming the tunable, instead of
-  leaking a raw `seq` error and then misreporting the cause as an unpowered
+  separated hex pairs. An invalid value exits `2` naming the tunable, instead
+  of leaking a raw `seq` error and then misreporting the cause as an unpowered
   controller. This also rejects `TRIES=0` and `POWER_TRIES=0`, which 1.2.0
   accepted with nonsensical messages.
 - Script: on the exit-`1` path, echo the last `connect` attempt's output to
-  stderr. 1.2.0 discarded it, losing the actual failure reason — page timeout,
-  not available, authentication failure — on the most common failure.
+  stderr. 1.2.0 discarded it, losing the actual failure reason (page timeout,
+  not available, authentication failure) on the most common failure.
 - Script: discard `bluetoothctl` stderr on the probe calls. 1.2.0 leaked 11
   lines per run, and roughly 33 with real BlueZ D-Bus assertions.
-- Script: `argparse -n reconnect-soundbar.fish`, so a bad flag is reported with
-  the script's name rather than `argparse:`.
+- Script: `argparse -n reconnect-soundbar.fish`, so a bad flag is reported
+  with the script's name rather than `argparse:`.
 - Unit: `TimeoutStartSec=` raised from 180 to 240, covering the new 134s
   worst case.
 - No change to the connect-loop call pattern. Already-connected still issues
@@ -40,17 +103,17 @@
 
 ## 1.2.0 - 2026-08-09
 
-- Unit: drop `After=bluetooth.target`. systemd ships a `bluetooth.target` in the
-  user namespace, but nothing in that namespace pulls it in — per
-  systemd.special(7) a passive target is pulled in by its provider, and BlueZ is
-  a system service that pulls in the separate system target. Ordering binds only
-  within one job transaction, so the dependency never fired. The 1.1.0 note that
-  it was "retained for ordering only" was wrong.
+- Unit: drop `After=bluetooth.target`. systemd ships a `bluetooth.target` in
+  the user namespace, but nothing in that namespace pulls it in: per
+  systemd.special(7) a passive target is pulled in by its provider, and BlueZ
+  is a system service that pulls in the separate system target. Ordering binds
+  only within one job transaction, so the dependency never fired. The 1.1.0
+  note that it was "retained for ordering only" was wrong.
 - Unit: add `TimeoutStartSec=180`. The default `DefaultTimeoutStartSec=90s`
   could be exceeded once the tunables were raised, in which case systemd would
   SIGTERM the run and report `Result=timeout`, masking the script's exit code.
-- Unit: add `NoNewPrivileges=yes` and a version marker comment, making the unit
-  the fourth version-sync site.
+- Unit: add `NoNewPrivileges=yes` and a version marker comment, making the
+  unit the fourth version-sync site.
 - Script: the power-on poll is now a hard gate. On exhaustion it writes to
   stderr and exits `4` instead of falling through and issuing connect attempts
   against an unpowered controller.
@@ -61,34 +124,36 @@
   Previously "controller never powered" and "device unreachable" produced
   byte-identical output.
 - Script: discard `bluetoothctl` stdout chatter; stdout is now silent.
-- Script: `set -l` instead of `set -g` for the tunables, so sourcing the file no
-  longer leaks them into the caller's shell.
+- Script: `set -l` instead of `set -g` for the tunables, so sourcing the file
+  no longer leaks them into the caller's shell.
 - Script: `--` separator on all `string match` calls; drop the wasted trailing
   `POWER_DELAY` after the final power-on poll.
 - No change to the `TRIES`/`DELAY` connect loop, to the already-connected and
   connected-within-`TRIES` paths, or to exit codes `0` and `1`.
-- README: correct three claims — the power-on guard waits *up to*
-  `POWER_TRIES x POWER_DELAY` rather than until `Powered: yes`; the unit runs at
-  user-manager start, not graphical-session start; the systemd version floor was
-  unsubstantiated and is removed. Add exit-code table, uninstall section, and
-  the `systemctl --user show` verification that a `RemainAfterExit=no` oneshot
-  actually needs.
+- README: correct three claims. The power-on guard waits *up to*
+  `POWER_TRIES x POWER_DELAY` rather than until `Powered: yes`; the unit runs
+  at user-manager start, not graphical-session start; the systemd version
+  floor was unsubstantiated and is removed. Add exit-code table, uninstall
+  section, and the `systemctl --user show` verification that a
+  `RemainAfterExit=no` oneshot actually needs.
+
 
 ## 1.1.0 - 2026-07-04
 
 - Add controller power-on guard: script now issues `bluetoothctl power on` and
-  polls `bluetoothctl show` for `Powered: yes` (POWER_TRIES x POWER_DELAY) before
-  attempting to connect, closing the post-boot adapter-not-ready race.
+  polls `bluetoothctl show` for `Powered: yes` (POWER_TRIES x POWER_DELAY)
+  before attempting to connect, closing the post-boot adapter-not-ready race.
 - Add tunables POWER_TRIES (default 10) and POWER_DELAY (default 1).
-- Unit: drop `Wants=bluetooth.target`; retain `After=bluetooth.target` for ordering
-  only. bluetooth.target is a passive device target and must not be pulled in by a
-  consumer per systemd.special(7).
+- Unit: drop `Wants=bluetooth.target`; retain `After=bluetooth.target` for
+  ordering only. bluetooth.target is a passive device target and must not be
+  pulled in by a consumer per systemd.special(7).
 - No change to the TRIES/DELAY connect loop or exit-code contract.
+
 
 ## 1.0.0 - 2026-06-21
 
-- Initial release: host-initiated A2DP reconnect for Yamaha SR-C20A as a systemd
-  user oneshot unit.
+- Initial release: host-initiated A2DP reconnect for Yamaha SR-C20A as a
+  systemd user oneshot unit.
 - fish retry loop (TRIES x DELAY) around `bluetoothctl connect`, matching on
   `Connected: yes`; exit 0 on success, exit 1 after exhausting attempts.
 - Unit uses `Type=oneshot`, `ExecStart=%h/...`, `WantedBy=default.target`.
