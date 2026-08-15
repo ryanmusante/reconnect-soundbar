@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.4.2 (2026-08-11) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.5.0 (2026-08-15) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -10,6 +10,7 @@ set -l DELAY 3
 set -l POWER_TRIES 10
 set -l POWER_DELAY 1
 set -l BT_TIMEOUT 5
+set -l CONNECT_TIMEOUT 15
 
 argparse -n $SELF h/help V/version -- $argv
 or exit 2
@@ -36,7 +37,7 @@ if set -q _flag_help
 end
 
 if set -q _flag_version
-    echo "$SELF 1.4.2"
+    echo "$SELF 1.5.0"
     exit 0
 end
 
@@ -47,7 +48,7 @@ for dep in bluetoothctl timeout sleep
     end
 end
 
-for name in TRIES POWER_TRIES BT_TIMEOUT
+for name in TRIES POWER_TRIES BT_TIMEOUT CONNECT_TIMEOUT
     if not string match -qr '^[1-9][0-9]*$' -- $$name
         echo "$SELF: $name must be a positive integer, got '$$name'" >&2
         exit 2
@@ -68,16 +69,24 @@ end
 
 # bluetoothctl blocks indefinitely when bluetoothd is unreachable, so every
 # call below is bounded by timeout(1); bluetoothctl's own --timeout does not
-# cover its wait-for-bluetoothd phase
-set -l BTC timeout $BT_TIMEOUT bluetoothctl
+# cover its wait-for-bluetoothd phase. -k 2 escalates to SIGKILL if SIGTERM
+# is ignored. connect gets its own longer bound: the controller page timeout
+# can outlast BT_TIMEOUT, and a cut there loses the failure line that names
+# the cause, while an unbounded call would ride a 300-second D-Bus timeout.
+set -l BTC timeout -k 2 $BT_TIMEOUT bluetoothctl
+set -l BTC_CONNECT timeout -k 2 $CONNECT_TIMEOUT bluetoothctl
 
-# status ignored on purpose: an already-powered controller can fail here, and
-# the poll below is the authority on readiness
-$BTC power on >/dev/null 2>&1
+# output kept for the exit-4 diagnostic; status ignored on purpose: an
+# already-powered controller can fail here, and the poll below is the
+# authority on readiness
+set -l power_out ($BTC power on 2>&1)
 
 set -l powered 0
+set -l show_rc 0
 for poll in (seq $POWER_TRIES)
-    if $BTC show 2>/dev/null | string match -q -- "*Powered: yes*"
+    set -l show_out ($BTC show 2>/dev/null)
+    set show_rc $status
+    if string match -q -- "*Powered: yes*" $show_out
         set powered 1
         break
     end
@@ -88,6 +97,12 @@ end
 
 if test $powered -eq 0
     echo "$SELF: controller not powered after $POWER_TRIES polls" >&2
+    for line in $power_out
+        echo "$SELF: power on output: $line" >&2
+    end
+    if test $show_rc -eq 124
+        echo "$SELF: last show timed out; bluetoothd may be unreachable" >&2
+    end
     exit 4
 end
 
@@ -99,7 +114,7 @@ for attempt in (seq 0 $TRIES)
     end
     test $attempt -lt $TRIES
     or break
-    set last_out ($BTC connect $MAC 2>&1)
+    set last_out ($BTC_CONNECT connect $MAC 2>&1)
     # settle time before the next check
     sleep $DELAY
 end

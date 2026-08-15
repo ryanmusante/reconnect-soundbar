@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.0 - 2026-08-15
+
+- Script: bound the `connect` call separately with new tunable
+  `CONNECT_TIMEOUT` (default 15), validated like the other integers.
+- Script: a controller page timeout can outlast `BT_TIMEOUT`; the failure
+  line then arrived after the kill and the exit-`1` diagnostic lost it.
+- Script: without any bound, `connect` rides bluetoothctl's 300-second
+  D-Bus client timeout, so the wrapper is split rather than dropped.
+- Script: wrap every `bluetoothctl` call with `timeout -k 2`, escalating
+  to SIGKILL when SIGTERM is ignored instead of holding the unit open.
+- Script: capture `power on` output and the final `show` status; exit `4`
+  now reports rfkill text and a timed-out `show` instead of a bare line.
+- Unit: raise `TimeoutStartSec=` from 240 to 300; the worst case at the
+  defaults is now 228 seconds.
+- README: add a `journalctl --user` line to Verify, and reword the
+  multi-adapter note; the default-controller limit is the script's.
+- Correction to 1.2.0: `Type=oneshot` disables the start timeout by default
+  per systemd.service(5), so `TimeoutStartSec=` bounds an unbounded start.
+
+
 ## 1.4.2 - 2026-08-11
 
 - Script: fold the post-loop connect check into the loop as a `TRIES + 1`

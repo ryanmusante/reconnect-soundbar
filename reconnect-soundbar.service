@@ -1,12 +1,12 @@
-# reconnect-soundbar.service v1.4.2 (2026-08-11)
+# reconnect-soundbar.service v1.5.0 (2026-08-15)
 [Unit]
 Description=Reconnect Yamaha SR-C20A
 
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/reconnect-soundbar.fish
-# ceiling over the script's 134s worst case; see README's Tunables section
-TimeoutStartSec=240
+# ceiling over the script's 228s worst case; see README's Tunables section
+TimeoutStartSec=300
 NoNewPrivileges=yes
 
 [Install]

@@ -1,6 +1,6 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.4.2-informational)
+![version](https://img.shields.io/badge/version-1.5.0-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as
 a systemd **user** unit. The soundbar does not reliably re-initiate its A2DP
@@ -45,22 +45,27 @@ graphical-session start.
    `Powered: yes` up to `POWER_TRIES` times, `POWER_DELAY` seconds apart. The
    status of `power on` is ignored on purpose — an already-powered controller
    can fail it — and the poll is the authority on readiness. If the controller
-   never reports powered, the script stops without attempting to connect.
+   never reports powered, the script exits `4` without attempting to connect,
+   echoing any `power on` output and noting a timed-out final `show`.
 3. Loops up to `TRIES` times: check `Connected: yes` first, then `connect`,
    then wait `DELAY`. A final check follows the last attempt. On failure every
    line of the last `connect` attempt's output is echoed to stderr.
 
-Every `bluetoothctl` invocation is wrapped in `timeout $BT_TIMEOUT`, because
+Every `bluetoothctl` invocation is wrapped in `timeout -k 2`, because
 `bluetoothctl` blocks indefinitely when `bluetoothd` is unreachable rather than
-failing — and its own `--timeout` option does not cover that wait. Without the
-wrapper the unit hangs until `TimeoutStartSec` rather than exiting.
+failing — and its own `--timeout` option does not cover that wait. Probe calls
+are bounded by `BT_TIMEOUT`; `connect` gets the longer `CONNECT_TIMEOUT`, since
+a controller page timeout can outlast `BT_TIMEOUT` and a cut there loses the
+failure line that names the cause. Without the wrapper the unit hangs until
+`TimeoutStartSec` rather than exiting.
 
 `bluetoothctl` stdout is discarded except for the last `connect` attempt; its
 stderr is discarded on all probe calls. The script's own diagnostics go to
 stderr only, and stdout stays silent.
 
-`bluetoothctl show` targets the default controller. On a host with more than
-one adapter there is no way to select which.
+The script acts on the default controller. `bluetoothctl show` itself accepts
+a controller argument, but the script's `power on`, `show`, `connect` and
+`info` calls do not pass one, so a multi-adapter host uses the default.
 
 ## Exit codes
 
@@ -115,6 +120,7 @@ systemd-analyze --user verify ~/.config/systemd/user/reconnect-soundbar.service
 systemctl --user is-enabled reconnect-soundbar.service
 systemctl --user start reconnect-soundbar.service
 systemctl --user show -p Result -p ExecMainStatus reconnect-soundbar.service
+journalctl --user -u reconnect-soundbar.service -b
 bluetoothctl info 00:19:01:C1:02:50 | string match -- '*Connected: yes*'
 ```
 
@@ -125,7 +131,7 @@ the `show` line above to read the real result.
 ## Tunables
 
 Edit the `set -l` lines near the top of `reconnect-soundbar.fish`. The counts
-and `BT_TIMEOUT` must be positive integers; the delays may be decimals. An
+and both timeouts must be positive integers; the delays may be decimals. An
 invalid value exits `2` with a message naming the tunable.
 
 | Tunable | Default | Meaning |
@@ -135,17 +141,20 @@ invalid value exits `2` with a message naming the tunable.
 | `DELAY` | 3 | seconds between connect attempts |
 | `POWER_TRIES` | 10 | controller power-on poll count |
 | `POWER_DELAY` | 1 | seconds between power-on polls |
-| `BT_TIMEOUT` | 5 | seconds before a `bluetoothctl` call is killed |
+| `BT_TIMEOUT` | 5 | seconds before a probe `bluetoothctl` call is killed |
+| `CONNECT_TIMEOUT` | 15 | seconds before a `connect` call is killed |
 
-Worst case, every `bluetoothctl` call hangs to `BT_TIMEOUT`:
+Worst case, every call hangs to its timeout and ignores SIGTERM (`-k 2` adds
+two seconds per call before SIGKILL):
 
 ```
-BT_TIMEOUT * (POWER_TRIES + 2*TRIES + 2)
+(BT_TIMEOUT + 2) * (POWER_TRIES + TRIES + 2)
+  + (CONNECT_TIMEOUT + 2) * TRIES
   + (POWER_TRIES - 1) * POWER_DELAY
   + TRIES * DELAY
 ```
 
-134 seconds at the defaults, against `TimeoutStartSec=240` in the unit. Raise
+228 seconds at the defaults, against `TimeoutStartSec=300` in the unit. Raise
 the unit's timeout if you raise the tunables, or systemd will SIGTERM the run
 and report `Result=timeout` instead of the script's own exit code.
 
