@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5.2 - 2026-08-28
+
+- Script: quote the tunable and `MAC` expansions in the validation, so a
+  multi-element edit such as `set -l BT_TIMEOUT 5 5` now exits `2`.
+- Script: unquoted, `string match` passes when any one element matches;
+  the second word then reached `timeout` as the command to run.
+- Script: measured pre-fix: `BT_TIMEOUT` as `5 5` made zero `bluetoothctl`
+  calls and exited `4` blaming an unpowered controller.
+- Script: measured pre-fix: `DELAY` as `3 3` passed both words to `sleep`,
+  which sums its arguments, silently doubling the settle time.
+- Single-token values are unchanged: identical exit codes, call counts and
+  timing across the certified scenario set on fish 3.7.0 and 4.8.1.
+
+
+## 1.5.1 - 2026-08-28
+
+- README: correct the stream summary left stale by 1.5.0. The `power on`
+  output is captured with stderr merged and echoed on exit `4`.
+- No script or unit behavior change; version markers only.
+
+
 ## 1.5.0 - 2026-08-15
 
 - Script: bound the `connect` call separately with new tunable

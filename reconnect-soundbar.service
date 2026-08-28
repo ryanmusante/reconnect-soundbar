@@ -1,4 +1,4 @@
-# reconnect-soundbar.service v1.5.0 (2026-08-15)
+# reconnect-soundbar.service v1.5.2 (2026-08-28)
 [Unit]
 Description=Reconnect Yamaha SR-C20A
 

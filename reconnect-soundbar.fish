@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.5.0 (2026-08-15) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.5.2 (2026-08-28) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -37,7 +37,7 @@ if set -q _flag_help
 end
 
 if set -q _flag_version
-    echo "$SELF 1.5.0"
+    echo "$SELF 1.5.2"
     exit 0
 end
 
@@ -49,20 +49,20 @@ for dep in bluetoothctl timeout sleep
 end
 
 for name in TRIES POWER_TRIES BT_TIMEOUT CONNECT_TIMEOUT
-    if not string match -qr '^[1-9][0-9]*$' -- $$name
+    if not string match -qr '^[1-9][0-9]*$' -- "$$name"
         echo "$SELF: $name must be a positive integer, got '$$name'" >&2
         exit 2
     end
 end
 
 for name in DELAY POWER_DELAY
-    if not string match -qr '^[0-9]+(\.[0-9]+)?$' -- $$name
+    if not string match -qr '^[0-9]+(\.[0-9]+)?$' -- "$$name"
         echo "$SELF: $name must be a non-negative number, got '$$name'" >&2
         exit 2
     end
 end
 
-if not string match -qr '^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$' -- $MAC
+if not string match -qr '^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$' -- "$MAC"
     echo "$SELF: MAC is not a valid address: '$MAC'" >&2
     exit 2
 end

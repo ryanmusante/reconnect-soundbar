@@ -1,6 +1,6 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.5.0-informational)
+![version](https://img.shields.io/badge/version-1.5.2-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as
 a systemd **user** unit. The soundbar does not reliably re-initiate its A2DP
@@ -59,9 +59,11 @@ a controller page timeout can outlast `BT_TIMEOUT` and a cut there loses the
 failure line that names the cause. Without the wrapper the unit hangs until
 `TimeoutStartSec` rather than exiting.
 
-`bluetoothctl` stdout is discarded except for the last `connect` attempt; its
-stderr is discarded on all probe calls. The script's own diagnostics go to
-stderr only, and stdout stays silent.
+`bluetoothctl` output is consumed, not shown, except on two failure paths:
+exit `1` echoes the last `connect` attempt's output and exit `4` the
+`power on` output, both captured with stderr merged. `show` and `info`
+stderr is discarded. The script's own diagnostics go to stderr only, and
+stdout stays silent.
 
 The script acts on the default controller. `bluetoothctl show` itself accepts
 a controller argument, but the script's `power on`, `show`, `connect` and
