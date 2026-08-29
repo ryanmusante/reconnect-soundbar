@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.4 - 2026-08-29
+
+- README: note that BlueZ powers controllers by itself. `AutoEnable`
+  defaults to true, so exit `4` means rfkill, an override, or no adapter.
+- README: note the gap this unit fills. BlueZ retries only after a
+  supervision timeout or a suspend, never after a clean disconnect.
+- README: record why `bluetoothctl --timeout` stays unused; when set the
+  tool exits on that timer instead of when the command completes.
+- No script or unit behavior change; version markers only.
+
+
+## 1.5.3 - 2026-08-29
+
+- README: state the accepted delay grammar. `DELAY` and `POWER_DELAY` take
+  `N` or `N.N`; the leading-dot form `.5` exits `2` though `sleep` takes it.
+- No script or unit behavior change; version markers only.
+
+
 ## 1.5.2 - 2026-08-28
 
 - Script: quote the tunable and `MAC` expansions in the validation, so a

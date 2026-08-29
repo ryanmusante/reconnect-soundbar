@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.5.2 (2026-08-28) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.5.4 (2026-08-29) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -37,7 +37,7 @@ if set -q _flag_help
 end
 
 if set -q _flag_version
-    echo "$SELF 1.5.2"
+    echo "$SELF 1.5.4"
     exit 0
 end
 
