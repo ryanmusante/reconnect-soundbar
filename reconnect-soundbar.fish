@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.5.4 (2026-08-29) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.5.5 (2026-09-02) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -37,7 +37,7 @@ if set -q _flag_help
 end
 
 if set -q _flag_version
-    echo "$SELF 1.5.4"
+    echo "$SELF 1.5.5"
     exit 0
 end
 
@@ -100,7 +100,8 @@ if test $powered -eq 0
     for line in $power_out
         echo "$SELF: power on output: $line" >&2
     end
-    if test $show_rc -eq 124
+    # timeout(1) reports 124 on expiry, 137 once -k 2 had to SIGKILL
+    if contains -- $show_rc 124 137
         echo "$SELF: last show timed out; bluetoothd may be unreachable" >&2
     end
     exit 4

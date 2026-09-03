@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.5 - 2026-09-02
+
+- Script: exit `4` now also notes a final `show` that `-k 2` had to
+  SIGKILL; `timeout` returns 137 there, not 124, and the note was skipped.
+- Script: measured pre-fix with a `show` that ignores SIGTERM: exit `4`
+  after `POWER_TRIES` polls, no "last show timed out" line on stderr.
+- README: correction to 1.5.4. Exit `4` also covers an unreachable
+  `bluetoothd`, which the new `AutoEnable` note left off its list.
+- Unit: no behavior change; version marker only.
+- Verified on fish 3.7.0 and 4.8.1: every other scenario keeps its exit
+  code, call count and sleep total; only the SIGKILL arm gains a line.
+
+
 ## 1.5.4 - 2026-08-29
 
 - README: note that BlueZ powers controllers by itself. `AutoEnable`

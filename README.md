@@ -1,6 +1,6 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.5.4-informational)
+![version](https://img.shields.io/badge/version-1.5.5-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as
 a systemd **user** unit. The soundbar does not reliably re-initiate its A2DP
@@ -182,7 +182,9 @@ and report `Result=timeout` instead of the script's own exit code.
 - BlueZ powers controllers on by itself: `AutoEnable` in the `[Policy]`
   section of `/etc/bluetooth/main.conf` defaults to true. The script's
   `power on` is a fallback, so exit `4` in practice means rfkill, an
-  explicit `AutoEnable=false`, or no adapter present.
+  explicit `AutoEnable=false`, no adapter present, or an unreachable
+  `bluetoothd` — the case the exit-`4` diagnostic flags with its
+  timed-out-`show` note.
 - BlueZ's policy plugin reconnects on its own only after a supervision
   timeout or a host suspend. A clean disconnect — the soundbar switched
   off at the device — is never retried, which is the gap this unit fills
