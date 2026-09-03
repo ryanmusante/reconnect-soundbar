@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.5.5 (2026-09-02) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.5.6 (2026-09-03) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -15,7 +15,7 @@ set -l CONNECT_TIMEOUT 15
 argparse -n $SELF h/help V/version -- $argv
 or exit 2
 
-# checked before --help and --version, so a stray argument is never ignored
+# before --help/--version so a stray argument is never ignored
 if test (count $argv) -gt 0
     echo "$SELF: unexpected argument: $argv[1]" >&2
     exit 2
@@ -37,7 +37,7 @@ if set -q _flag_help
 end
 
 if set -q _flag_version
-    echo "$SELF 1.5.5"
+    echo "$SELF 1.5.6"
     exit 0
 end
 
@@ -67,18 +67,12 @@ if not string match -qr '^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$' -- "$MAC"
     exit 2
 end
 
-# bluetoothctl blocks indefinitely when bluetoothd is unreachable, so every
-# call below is bounded by timeout(1); bluetoothctl's own --timeout does not
-# cover its wait-for-bluetoothd phase. -k 2 escalates to SIGKILL if SIGTERM
-# is ignored. connect gets its own longer bound: the controller page timeout
-# can outlast BT_TIMEOUT, and a cut there loses the failure line that names
-# the cause, while an unbounded call would ride a 300-second D-Bus timeout.
+# bounded: bluetoothctl blocks for good when bluetoothd is unreachable
 set -l BTC timeout -k 2 $BT_TIMEOUT bluetoothctl
+# connect gets a longer bound; the page timeout can outlast BT_TIMEOUT
 set -l BTC_CONNECT timeout -k 2 $CONNECT_TIMEOUT bluetoothctl
 
-# output kept for the exit-4 diagnostic; status ignored on purpose: an
-# already-powered controller can fail here, and the poll below is the
-# authority on readiness
+# status ignored: an already-powered controller can fail; the poll decides
 set -l power_out ($BTC power on 2>&1)
 
 set -l powered 0
@@ -90,7 +84,6 @@ for poll in (seq $POWER_TRIES)
         set powered 1
         break
     end
-    # no trailing sleep after the final poll
     test $poll -lt $POWER_TRIES
     and sleep $POWER_DELAY
 end
@@ -108,7 +101,7 @@ if test $powered -eq 0
 end
 
 set -l last_out
-# TRIES + 1 iterations: the extra one is the check after the last attempt
+# TRIES + 1 iterations: the last one only checks
 for attempt in (seq 0 $TRIES)
     if $BTC info $MAC 2>/dev/null | string match -q -- "*Connected: yes*"
         exit 0
@@ -116,7 +109,6 @@ for attempt in (seq 0 $TRIES)
     test $attempt -lt $TRIES
     or break
     set last_out ($BTC_CONNECT connect $MAC 2>&1)
-    # settle time before the next check
     sleep $DELAY
 end
 
