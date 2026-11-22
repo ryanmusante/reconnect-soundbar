@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.5.6 (2026-09-03) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.5.8 (2026-11-21) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -17,7 +17,7 @@ or exit 2
 
 # before --help/--version so a stray argument is never ignored
 if test (count $argv) -gt 0
-    echo "$SELF: unexpected argument: $argv[1]" >&2
+    echo "$SELF: unexpected argument:" (string escape -- $argv[1]) >&2
     exit 2
 end
 
@@ -37,7 +37,7 @@ if set -q _flag_help
 end
 
 if set -q _flag_version
-    echo "$SELF 1.5.6"
+    echo "$SELF 1.5.8"
     exit 0
 end
 
@@ -72,7 +72,7 @@ set -l BTC timeout -k 2 $BT_TIMEOUT bluetoothctl
 # connect gets a longer bound; the page timeout can outlast BT_TIMEOUT
 set -l BTC_CONNECT timeout -k 2 $CONNECT_TIMEOUT bluetoothctl
 
-# status ignored: an already-powered controller can fail; the poll decides
+# status ignored: fails before the adapter registers, mid-change or on rfkill
 set -l power_out ($BTC power on 2>&1)
 
 set -l powered 0
@@ -101,6 +101,7 @@ if test $powered -eq 0
 end
 
 set -l last_out
+set -l connect_rc 0
 # TRIES + 1 iterations: the last one only checks
 for attempt in (seq 0 $TRIES)
     if $BTC info $MAC 2>/dev/null | string match -q -- "*Connected: yes*"
@@ -109,11 +110,15 @@ for attempt in (seq 0 $TRIES)
     test $attempt -lt $TRIES
     or break
     set last_out ($BTC_CONNECT connect $MAC 2>&1)
+    set connect_rc $status
     sleep $DELAY
 end
 
 echo "$SELF: $MAC not connected after $TRIES attempts" >&2
 for line in $last_out
     echo "$SELF: last connect output: $line" >&2
+end
+if contains -- $connect_rc 124 137
+    echo "$SELF: last connect timed out after $CONNECT_TIMEOUT s" >&2
 end
 exit 1

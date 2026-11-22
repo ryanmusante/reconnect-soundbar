@@ -1,6 +1,6 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.5.6-informational)
+![version](https://img.shields.io/badge/version-1.5.8-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as
 a systemd **user** unit. The soundbar does not reliably re-initiate its A2DP
@@ -11,7 +11,8 @@ or a host suspend, never after a clean disconnect, so the host drives it.
 
 - fish 3.6 or newer
 - systemd with a user instance
-- BlueZ with `bluetoothctl`; `timeout(1)` and `sleep(1)` from coreutils
+- BlueZ with `bluetoothctl` (`bluez-utils` on Arch and CachyOS); `timeout(1)`
+  and `sleep(1)` from coreutils
 - Device already paired, bonded, and trusted
 
 ## Install
@@ -25,8 +26,12 @@ systemctl --user daemon-reload
 systemctl --user enable reconnect-soundbar.service
 ```
 
-The unit is `WantedBy=default.target`, so it runs when the user manager starts:
-at login, or at boot if lingering is on (`loginctl enable-linger $USER`).
+The unit is `WantedBy=default.target`, so it runs once when the user manager
+starts: at login, or at boot if lingering is on
+(`loginctl enable-linger $USER`). WirePlumber registers its A2DP endpoints
+with BlueZ only while you have an active seat session, so a run at boot can
+end before A2DP is possible; with lingering on, the unit does not run again
+at login.
 
 ## Uninstall
 
@@ -49,11 +54,13 @@ systemctl --user start reconnect-soundbar.service
 systemctl --user show -p Result -p ExecMainStatus reconnect-soundbar.service
 journalctl --user -u reconnect-soundbar.service -b
 bluetoothctl info 00:19:01:C1:02:50 | string match -- '*Connected: yes*'
+pw-cli ls Node | string match -- '*bluez_output.00_19_01_C1_02_50.*'
 ```
 
 `systemctl --user status` shows `inactive (dead)` after a successful run: the
 unit is a `Type=oneshot` without `RemainAfterExit=`. Read `show` for the
-result.
+result. The `pw-cli` line prints the soundbar's PipeWire sink, which exists
+only while A2DP is up.
 
 ## Usage
 
@@ -72,11 +79,12 @@ alongside `--help`.
    `DELAY`. A final check follows the last attempt.
 
 Every `bluetoothctl` call is wrapped in `timeout -k 2`: `bluetoothctl` blocks
-indefinitely when `bluetoothd` is unreachable, and its own `--timeout` does not
-bound that wait. Probes get `BT_TIMEOUT`; `connect` gets the longer
-`CONNECT_TIMEOUT`, since a page timeout can outlast a probe bound and a cut
-there loses the failure line. All calls act on the default controller.
-Diagnostics go to stderr; stdout stays silent.
+indefinitely when `bluetoothd` is unreachable. Its own `--timeout` bounds that
+wait only since BlueZ 5.79, and only once the system bus connection is up;
+`timeout(1)` bounds the whole call on every version. Probes get `BT_TIMEOUT`;
+`connect` gets the longer `CONNECT_TIMEOUT`, since a page timeout can outlast a
+probe bound and a cut there loses the failure line. All calls act on the
+default controller. Diagnostics go to stderr; stdout stays silent.
 
 | Code | Meaning |
 |---|---|
@@ -86,9 +94,10 @@ Diagnostics go to stderr; stdout stays silent.
 | 3 | a required command not found on `PATH` |
 | 4 | controller never reported `Powered: yes`; `power on` output echoed |
 
-Exit `4` in practice means rfkill, `AutoEnable=false` in
-`/etc/bluetooth/main.conf`, no adapter, or an unreachable `bluetoothd`; the
-diagnostic says when the last `show` timed out.
+Exit `4` in practice means rfkill, no adapter, an unreachable `bluetoothd`, or
+an adapter that registered only after the `power on` call while
+`/etc/bluetooth/main.conf` sets `AutoEnable=false`. Exit `1` also says when
+the last `connect` timed out, and exit `4` when the last `show` did.
 
 ## Tunables
 
@@ -121,15 +130,20 @@ of the script's exit code.
 
 ## Notes
 
-- No `After=bluetooth.target`: nothing in the user namespace pulls that target
-  in (BlueZ is a system service), so the ordering could never fire. Readiness
-  is handled by the power-on poll.
+- No `After=bluetooth.target`: the user manager's own `bluetooth.target` only
+  marks a controller as present, and a user unit cannot order itself after the
+  system's `bluetooth.service`. Readiness is handled by the power-on poll.
 - No `ConditionPathExists=`: a missing script fails visibly (203/EXEC) instead
   of skipping silently.
 - No lock: running the script by hand while the unit runs races two connect
   loops against the same MAC.
 - A `connect` that fails right after the soundbar powers on is its radio not
-  advertising yet; toggle the soundbar input or discoverable mode.
+  connectable (page scanning) yet; toggle the soundbar input or discoverable
+  mode.
+- `Connected: yes` is the device link (`Device1.Connected`), not A2DP itself:
+  BlueZ reports a `connect` as successful once any one profile connects, and
+  A2DP connects only after the audio server (PipeWire, through WirePlumber)
+  has registered its endpoints with BlueZ.
 
 ## Files
 
