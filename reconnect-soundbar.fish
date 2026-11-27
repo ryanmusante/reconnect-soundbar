@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# reconnect-soundbar.fish v1.5.8 (2026-11-21) - A2DP reconnect, Yamaha SR-C20A
+# reconnect-soundbar.fish v1.6.0 (2026-11-26) - A2DP reconnect, Yamaha SR-C20A
 
 set -l SELF reconnect-soundbar.fish
 
@@ -33,11 +33,12 @@ if set -q _flag_help
     echo "  2  usage error, or an invalid tunable"
     echo "  3  a required command is missing"
     echo "  4  controller never reported 'Powered: yes'"
+    echo "  5  device not available on the default controller"
     exit 0
 end
 
 if set -q _flag_version
-    echo "$SELF 1.5.8"
+    echo "$SELF 1.6.0"
     exit 0
 end
 
@@ -104,8 +105,14 @@ set -l last_out
 set -l connect_rc 0
 # TRIES + 1 iterations: the last one only checks
 for attempt in (seq 0 $TRIES)
-    if $BTC info $MAC 2>/dev/null | string match -q -- "*Connected: yes*"
+    set -l info_out ($BTC info $MAC 2>/dev/null)
+    if string match -q -- "*Connected: yes*" $info_out
         exit 0
+    end
+    # BlueZ 5.87+ connect never returns for a device it does not know
+    if contains -- "Device $MAC not available" $info_out
+        echo "$SELF: $MAC not available on the default controller" >&2
+        exit 5
     end
     test $attempt -lt $TRIES
     or break

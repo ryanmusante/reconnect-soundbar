@@ -1,6 +1,6 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.5.8-informational)
+![version](https://img.shields.io/badge/version-1.6.0-informational)
 
 Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as
 a systemd **user** unit. The soundbar does not reliably re-initiate its A2DP
@@ -29,7 +29,8 @@ systemctl --user enable reconnect-soundbar.service
 The unit is `WantedBy=default.target`, so it runs once when the user manager
 starts: at login, or at boot if lingering is on
 (`loginctl enable-linger $USER`). WirePlumber registers its A2DP endpoints
-with BlueZ only while you have an active seat session, so a run at boot can
+with BlueZ only while you have an active seat session, unless its
+`monitor.bluez.seat-monitoring` feature is `disabled`, so a run at boot can
 end before A2DP is possible; with lingering on, the unit does not run again
 at login.
 
@@ -76,7 +77,8 @@ alongside `--help`.
 2. Issues `bluetoothctl power on` (status ignored), then polls `show` for
    `Powered: yes` up to `POWER_TRIES` times, `POWER_DELAY` seconds apart.
 3. Up to `TRIES` times: checks `Connected: yes`, else `connect`, then waits
-   `DELAY`. A final check follows the last attempt.
+   `DELAY`. A final check follows the last attempt. A device that `info`
+   reports not available on the default controller exits `5` at once.
 
 Every `bluetoothctl` call is wrapped in `timeout -k 2`: `bluetoothctl` blocks
 indefinitely when `bluetoothd` is unreachable. Its own `--timeout` bounds that
@@ -93,11 +95,15 @@ default controller. Diagnostics go to stderr; stdout stays silent.
 | 2 | usage error, or an invalid tunable |
 | 3 | a required command not found on `PATH` |
 | 4 | controller never reported `Powered: yes`; `power on` output echoed |
+| 5 | device not available on the default controller; stops before `connect` |
 
 Exit `4` in practice means rfkill, no adapter, an unreachable `bluetoothd`, or
 an adapter that registered only after the `power on` call while
 `/etc/bluetooth/main.conf` sets `AutoEnable=false`. Exit `1` also says when
-the last `connect` timed out, and exit `4` when the last `show` did.
+the last `connect` timed out, and exit `4` when the last `show` did. Exit `5`
+in practice means a wrong `MAC` or a device not paired with the default
+controller; the check precedes `connect`, which on BlueZ 5.87 and later never
+returns for a device the controller does not know.
 
 ## Tunables
 

@@ -5,6 +5,15 @@ Newest first. Versioning is MAJOR.MINOR.PATCH; an rN suffix marks a
 revision that changes no code.
 
 
+1.6.0 - 2026-11-26
+------------------
+
+  - script: new exit `5` when `info` reports the device not available on
+    the default controller; BlueZ 5.87+ `connect` never returns for it.
+  - readme: exit `5`; WirePlumber's seat gate on A2DP endpoints lifts with
+    its `monitor.bluez.seat-monitoring` feature set to `disabled`.
+
+
 1.5.8 - 2026-11-21
 ------------------
 
