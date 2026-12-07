@@ -1,159 +1,182 @@
 # reconnect-soundbar
 
-![version](https://img.shields.io/badge/version-1.6.0-informational)
+**Version 1.7.0** · Yamaha SR-C20A · Linux with BlueZ and systemd
 
-Host-initiated Bluetooth A2DP reconnect for a Yamaha SR-C20A soundbar, run as
-a systemd **user** unit. The soundbar does not reliably re-initiate its A2DP
-link after power-on, and BlueZ's policy plugin retries only after a link loss
-or a host suspend, never after a clean disconnect, so the host drives it.
+Licensed under the [MIT License](LICENSE).
 
-## Requirements
+A fish script and systemd user service reconnect a paired Yamaha SR-C20A for Bluetooth playback. A run succeeds when BlueZ reports both a connected device and a configured A2DP playback transport for that soundbar. A configured transport can be idle. To check what you can hear, use the [playback check](#verify-on-the-host).
 
-- fish 3.6 or newer
-- systemd with a user instance
-- BlueZ with `bluetoothctl` (`bluez-utils` on Arch and CachyOS); `timeout(1)`
-  and `sleep(1)` from coreutils
-- Device already paired, bonded, and trusted
+The enabled service runs once when the user manager starts its `default.target`. To reconnect after turning the bar on later, run `systemctl --user start reconnect-soundbar.service`. If lingering is enabled, the first run may happen at boot, before the desktop audio session is available. Starting the service from that session runs the check again.
 
-## Install
+## Before installation
+
+- Use fish 3.6 or later, systemd 240 or later with a user manager and JSON-capable `busctl`, BlueZ with `bluetoothctl`, `jq`, GNU coreutils and util-linux `flock`. [busctl manual](https://www.freedesktop.org/software/systemd/man/255/busctl.html)
+- Use a login session with its own private runtime directory. On CachyOS, PipeWire and WirePlumber normally supply the local Bluetooth audio endpoint.
+- Pair and trust the soundbar on the default Bluetooth controller first. The distributed address is **00:19:01:C1:02:50**. Each soundbar has its own address.
+- Press **BLUETOOTH** on the Yamaha remote. The indicator flashes while the soundbar waits for a connection. Switching to Bluetooth can reconnect the last device it used. [Yamaha SR-C20A User Guide](https://manual.yamaha.com/av/20/src20a/en-US/9033300619.html)
+
+Run the following in fish. In the paired-device list, find your Yamaha and use its address for the remaining checks.
 
 ```fish
-mkdir -p ~/.local/bin ~/.config/systemd/user
-install -m0755 reconnect-soundbar.fish ~/.local/bin/reconnect-soundbar.fish
-install -m0644 reconnect-soundbar.service \
-    ~/.config/systemd/user/reconnect-soundbar.service
-systemctl --user daemon-reload
-systemctl --user enable reconnect-soundbar.service
+pacman -Q fish systemd bluez bluez-utils jq coreutils util-linux
+timeout -k 2 5 bluetoothctl show
+timeout -k 2 5 bluetoothctl devices Paired
 ```
 
-The unit is `WantedBy=default.target`, so it runs once when the user manager
-starts: at login, or at boot if lingering is on
-(`loginctl enable-linger $USER`). WirePlumber registers its A2DP endpoints
-with BlueZ only while you have an active seat session, unless its
-`monitor.bluez.seat-monitoring` feature is `disabled`, so a run at boot can
-end before A2DP is possible; with lingering on, the unit does not run again
-at login.
+## Install or upgrade
+
+Run the commands from the extracted project directory, as your desktop user.
+
+**Upgrading from 1.6.x or earlier?** Check your installed script for changes to the seven settings before overwriting it. Transfer any custom values to the [service drop-in](#configuration) while the previous unit is still installed. For example, a customized `set -l MAC …` becomes `Environment="RECONNECT_SOUNDBAR_MAC=…"`. Existing systemd drop-ins can be reviewed with `systemctl --user cat reconnect-soundbar.service`.
+
+```fish
+set -l config_home "$HOME/.config"
+if set -q XDG_CONFIG_HOME; and string match -q "/*" -- "$XDG_CONFIG_HOME"
+    set config_home "$XDG_CONFIG_HOME"
+end
+set -l unit_dir "$config_home/systemd/user"
+fish --no-execute reconnect-soundbar.fish
+and install -D -m 0755 reconnect-soundbar.fish "$HOME/.local/bin/reconnect-soundbar.fish"
+and install -D -m 0644 reconnect-soundbar.service "$unit_dir/reconnect-soundbar.service"
+and systemctl --user daemon-reload
+and systemd-analyze --user verify "$unit_dir/reconnect-soundbar.service"
+and systemctl --user enable reconnect-soundbar.service
+```
+
+On a fresh installation, configure your address if it differs from the default. Then run the service with the soundbar ready.
+
+```fish
+systemctl --user start reconnect-soundbar.service
+```
+
+## Configuration
+
+Use a systemd drop-in to keep custom values across upgrades.
+
+```fish
+systemctl --user edit reconnect-soundbar.service
+```
+
+Put the following in the editable section. Replace the example with the address shown for your Yamaha.
+
+```ini
+[Service]
+Environment="RECONNECT_SOUNDBAR_MAC=00:19:01:C1:02:50"
+```
+
+After saving or restoring a drop-in, check the effective settings and start the installed unit. When upgrading from an earlier script, first finish the install block above.
+
+```fish
+systemctl --user daemon-reload
+and systemctl --user show --property=Environment reconnect-soundbar.service
+and systemctl --user start reconnect-soundbar.service
+```
+
+Each variable has the prefix `RECONNECT_SOUNDBAR_`.
+
+| Suffix | Default | Meaning |
+|---|---|---|
+| `MAC` | `00:19:01:C1:02:50` | Bluetooth address on the default adapter, six colon-separated hex octets |
+| `TRIES` | `5` | Device-check rounds, each allowing one profile request when the device is present |
+| `DELAY` | `3` | Seconds before the next device or transport check |
+| `POWER_TRIES` | `10` | Controller readiness attempts |
+| `POWER_DELAY` | `1` | Seconds between controller polls and before the last power-state readback |
+| `BT_TIMEOUT` | `5` | Deadline in seconds for a probe or controller operation |
+| `CONNECT_TIMEOUT` | `15` | Deadline in seconds for a profile connection request |
+
+Counts and timeouts accept whole numbers from 1 through 86400. Delays accept 0 through 86400 seconds, with up to nine decimal places and a leading digit (for example, `0.5`).
+
+At the defaults, the conservative allowance for external calls and sleeps is 299 seconds, before local processing. The supplied unit allows 360 seconds. The following formula includes the two-second termination grace for each call. If you increase the settings, allow additional time for scheduling and JSON processing when setting `TimeoutStartSec=` in the same `[Service]` drop-in. Inspect the effective limit with `systemctl --user show --property=TimeoutStartUSec reconnect-soundbar.service`.
+
+```text
+(2 × POWER_TRIES + 2 + TRIES) × (BT_TIMEOUT + 2)
+  + TRIES × (CONNECT_TIMEOUT + 2)
+  + POWER_TRIES × POWER_DELAY
+  + TRIES × DELAY
+```
+
+For a single direct invocation, set overrides on that command. A service drop-in applies only to runs through the unit. The script accepts `-h` or `--help` and `-V` or `--version`. An unexpected positional argument exits with status 2.
+
+```fish
+env RECONNECT_SOUNDBAR_MAC=00:19:01:C1:02:50 ~/.local/bin/reconnect-soundbar.fish
+```
+
+## Connection and exit status
+
+The script pins the controller address reported by a fresh `bluetoothctl show`, powers on that adapter if needed and waits for BlueZ to expose the target on it. The power change applies to every user of that adapter. It requests `org.bluez.Device1.ConnectProfile` with the remote Audio Sink UUID (`0000110b-0000-1000-8000-00805f9b34fb`).
+
+For success, one BlueZ object snapshot must contain the connected device and an `org.bluez.MediaTransport1` whose `Device` points to that device and whose `UUID` is the local Audio Source (`0000110a-0000-1000-8000-00805f9b34fb`). This also covers a transport that was ready before invocation. [BlueZ Device API](https://bluez.readthedocs.io/en/latest/device-api/) · [BlueZ A2DP transport test](https://kernel.googlesource.com/pub/scm/bluetooth/bluez.git/+/a888c89ead5aa21522f1ba22eea5ef15aa3bffd0/doc/functional-a2dp.rst)
+
+| Code | Result | What to check |
+|---|---|---|
+| `0` | Target connected with a configured A2DP playback transport | Check the desktop output and play audio. Help and version also return 0. |
+| `1` | Target found, playback transport unavailable after the retries | Select Bluetooth input, check the audio session, then start the service again. |
+| `2` | Invalid argument or setting | Read the named value in the diagnostic or run the script with `--help`. |
+| `3` | Required command missing | Check the named command against the packages above. |
+| `4` | BlueZ reported no default controller, or the selected adapter was missing or unpowered | Check `bluetoothctl list`, `rfkill list bluetooth` and the Bluetooth service journal. |
+| `5` | Target unavailable on this controller at the final check | Compare the configured MAC against `bluetoothctl devices Paired` on the selected adapter. |
+| `6` | Controller probe failed or returned malformed output, or the BlueZ object state was unreadable | Read the reported probe error and check `systemctl status bluetooth.service`. |
+| `7` | Another run holds the lock, or the runtime lock is unavailable | Allow an active run to finish or check that your runtime directory is owned by your user and has mode 0700. |
+
+A reconnect run leaves stdout empty. Diagnostics go to stderr and appear in the unit journal, including errors from retries that later succeeded. The same user cannot run two cooperating instances for one target at the same time. The lock releases when its holder exits. Its file can remain in the runtime directory between runs.
+
+## Verify on the host
+
+Run these commands after installation in the active desktop session.
+
+```fish
+~/.local/bin/reconnect-soundbar.fish --version
+systemctl --user is-enabled reconnect-soundbar.service
+systemctl --user start reconnect-soundbar.service
+systemctl --user show --property=Result,ExecMainStatus,ExecMainExitTimestamp reconnect-soundbar.service
+journalctl --user --unit=reconnect-soundbar.service --boot --no-pager -n 30
+```
+
+Expect version `1.7.0`, an enabled unit, a successful start, `Result=success` and `ExecMainStatus=0` for this invocation. A successful oneshot returns to `inactive (dead)`. Check the timestamp or boot journal to identify the run.
+
+On PipeWire and WirePlumber, inspect the local audio session.
+
+```fish
+wpctl status
+```
+
+In **Audio → Sinks**, find the Yamaha output and its current numeric ID. The asterisk identifies the default sink. To inspect that specific output, substitute its ID for the example `75`.
+
+```fish
+wpctl inspect 75
+```
+
+Look for `media.class = "Audio/Sink"`, the matching `api.bluez5.address`, and `api.bluez5.profile = "a2dp-sink"`. If necessary, use desktop sound settings to route the playing application to the Yamaha. Play a short track at a comfortable volume and confirm you hear it through the bar. The Bluetooth indicator should be steady. If another multipoint source is playing, pause it and resume playback on the host.
+
+WirePlumber normally creates Bluetooth audio devices and nodes for the active logind session. A successful transport check and the desktop output selection answer different questions. [WirePlumber Bluetooth configuration](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html) · [wpctl manual](https://pipewire.pages.freedesktop.org/wireplumber/man/wpctl.html)
+
+### Hardware-free regression tests
+
+From the extracted directory, run the suite with Python 3, fish, jq, GNU coreutils and util-linux flock. The tests run the actual fish script against simulated Bluetooth states. They can run on a machine without the soundbar.
+
+```fish
+python3 tests/test_reconnect.py
+```
 
 ## Uninstall
 
+Disable the unit first. You can stop here to retain the installed files and custom settings for later.
+
 ```fish
 systemctl --user disable --now reconnect-soundbar.service
-rm -f ~/.config/systemd/user/reconnect-soundbar.service \
-    ~/.local/bin/reconnect-soundbar.fish
-systemctl --user daemon-reload
 ```
 
-`loginctl disable-linger $USER` only if this unit was the reason it was on;
-other units may rely on it.
-
-## Verify
+To remove the installed script and unit, run the following as the same user. The final command reloads the user manager. If you created the configuration drop-in above, review it and remove it separately when you no longer need its settings.
 
 ```fish
-fish --no-execute ~/.local/bin/reconnect-soundbar.fish
-systemd-analyze --user verify ~/.config/systemd/user/reconnect-soundbar.service
-systemctl --user start reconnect-soundbar.service
-systemctl --user show -p Result -p ExecMainStatus reconnect-soundbar.service
-journalctl --user -u reconnect-soundbar.service -b
-bluetoothctl info 00:19:01:C1:02:50 | string match -- '*Connected: yes*'
-pw-cli ls Node | string match -- '*bluez_output.00_19_01_C1_02_50.*'
+set -l config_home "$HOME/.config"
+if set -q XDG_CONFIG_HOME; and string match -q "/*" -- "$XDG_CONFIG_HOME"
+    set config_home "$XDG_CONFIG_HOME"
+end
+set -l unit_dir "$config_home/systemd/user"
+# DANGER: removes the two installed project files.
+rm -f -- "$unit_dir/reconnect-soundbar.service" "$HOME/.local/bin/reconnect-soundbar.fish"
+and systemctl --user daemon-reload
 ```
 
-`systemctl --user status` shows `inactive (dead)` after a successful run: the
-unit is a `Type=oneshot` without `RemainAfterExit=`. Read `show` for the
-result. The `pw-cli` line prints the soundbar's PipeWire sink, which exists
-only while A2DP is up.
-
-## Usage
-
-```
-reconnect-soundbar.fish [-h|--help] [-V|--version]
-```
-
-No positional arguments. An unknown flag or a stray argument exits `2`, also
-alongside `--help`.
-
-1. Checks that `bluetoothctl`, `timeout` and `sleep` are on `PATH`, and
-   validates every tunable.
-2. Issues `bluetoothctl power on` (status ignored), then polls `show` for
-   `Powered: yes` up to `POWER_TRIES` times, `POWER_DELAY` seconds apart.
-3. Up to `TRIES` times: checks `Connected: yes`, else `connect`, then waits
-   `DELAY`. A final check follows the last attempt. A device that `info`
-   reports not available on the default controller exits `5` at once.
-
-Every `bluetoothctl` call is wrapped in `timeout -k 2`: `bluetoothctl` blocks
-indefinitely when `bluetoothd` is unreachable. Its own `--timeout` bounds that
-wait only since BlueZ 5.79, and only once the system bus connection is up;
-`timeout(1)` bounds the whole call on every version. Probes get `BT_TIMEOUT`;
-`connect` gets the longer `CONNECT_TIMEOUT`, since a page timeout can outlast a
-probe bound and a cut there loses the failure line. All calls act on the
-default controller. Diagnostics go to stderr; stdout stays silent.
-
-| Code | Meaning |
-|---|---|
-| 0 | connected — already, or within `TRIES` attempts |
-| 1 | not connected after `TRIES` attempts; last `connect` output echoed |
-| 2 | usage error, or an invalid tunable |
-| 3 | a required command not found on `PATH` |
-| 4 | controller never reported `Powered: yes`; `power on` output echoed |
-| 5 | device not available on the default controller; stops before `connect` |
-
-Exit `4` in practice means rfkill, no adapter, an unreachable `bluetoothd`, or
-an adapter that registered only after the `power on` call while
-`/etc/bluetooth/main.conf` sets `AutoEnable=false`. Exit `1` also says when
-the last `connect` timed out, and exit `4` when the last `show` did. Exit `5`
-in practice means a wrong `MAC` or a device not paired with the default
-controller; the check precedes `connect`, which on BlueZ 5.87 and later never
-returns for a device the controller does not know.
-
-## Tunables
-
-Edit the `set -l` lines near the top of `reconnect-soundbar.fish`. Counts and
-timeouts are positive integers; delays take `N` or `N.N` (not `.5`). An
-invalid value exits `2` naming the tunable.
-
-| Tunable | Default | Meaning |
-|---|---|---|
-| `MAC` | `00:19:01:C1:02:50` | target device address |
-| `TRIES` | 5 | connect attempt count |
-| `DELAY` | 3 | seconds between connect attempts |
-| `POWER_TRIES` | 10 | controller power-on poll count |
-| `POWER_DELAY` | 1 | seconds between power-on polls |
-| `BT_TIMEOUT` | 5 | seconds before a probe `bluetoothctl` call is killed |
-| `CONNECT_TIMEOUT` | 15 | seconds before a `connect` call is killed |
-
-Worst case, every call hangs and ignores SIGTERM (`-k 2` adds 2 s per call):
-
-```
-(BT_TIMEOUT + 2) * (POWER_TRIES + TRIES + 2)
-  + (CONNECT_TIMEOUT + 2) * TRIES
-  + (POWER_TRIES - 1) * POWER_DELAY
-  + TRIES * DELAY
-```
-
-228 seconds at the defaults, under `TimeoutStartSec=300` in the unit. Raise
-the unit timeout with the tunables, or systemd reports `Result=timeout` instead
-of the script's exit code.
-
-## Notes
-
-- No `After=bluetooth.target`: the user manager's own `bluetooth.target` only
-  marks a controller as present, and a user unit cannot order itself after the
-  system's `bluetooth.service`. Readiness is handled by the power-on poll.
-- No `ConditionPathExists=`: a missing script fails visibly (203/EXEC) instead
-  of skipping silently.
-- No lock: running the script by hand while the unit runs races two connect
-  loops against the same MAC.
-- A `connect` that fails right after the soundbar powers on is its radio not
-  connectable (page scanning) yet; toggle the soundbar input or discoverable
-  mode.
-- `Connected: yes` is the device link (`Device1.Connected`), not A2DP itself:
-  BlueZ reports a `connect` as successful once any one profile connects, and
-  A2DP connects only after the audio server (PipeWire, through WirePlumber)
-  has registered its endpoints with BlueZ.
-
-## Files
-
-| Path | Mode |
-|---|---|
-| `~/.local/bin/reconnect-soundbar.fish` | 0755 |
-| `~/.config/systemd/user/reconnect-soundbar.service` | 0644 |
+To verify removal, run `systemctl --user cat reconnect-soundbar.service` and check that the manager can no longer find its main unit file.

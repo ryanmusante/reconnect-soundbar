@@ -1,12 +1,12 @@
-# reconnect-soundbar.service v1.6.0 (2026-11-26)
+# reconnect-soundbar.service v1.7.0 (2026-12-06)
+# SPDX-License-Identifier: MIT
 [Unit]
-Description=Reconnect Yamaha SR-C20A
+Description=Reconnect the Yamaha SR-C20A A2DP playback transport
 
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/reconnect-soundbar.fish
-# above the script's 228 s worst case (README, Tunables)
-TimeoutStartSec=300
+TimeoutStartSec=360
 NoNewPrivileges=yes
 
 [Install]
